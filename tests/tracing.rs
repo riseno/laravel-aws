@@ -15,9 +15,7 @@ async fn each_call_is_a_span_around_its_http_request() {
         tracing::subscriber::set_default(tracing_subscriber::registry().with(spans.clone()));
     let _http = client::fake().with("*", tables());
 
-    let dynamodb = laravel_aws::client(aws_sdk_dynamodb::Client::new)
-        .await
-        .unwrap();
+    let dynamodb = laravel_aws::dynamodb().await.unwrap();
     dynamodb.list_tables().send().await.unwrap();
 
     let spans = spans.paths();

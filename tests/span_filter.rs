@@ -30,9 +30,7 @@ async fn the_readme_filter_keeps_only_the_operation_and_its_http_requests() {
     );
     let _http = client::fake().with("*", tables());
 
-    let dynamodb = laravel_aws::client(aws_sdk_dynamodb::Client::new)
-        .await
-        .unwrap();
+    let dynamodb = laravel_aws::dynamodb().await.unwrap();
     dynamodb.list_tables().send().await.unwrap();
 
     assert_eq!(

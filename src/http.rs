@@ -22,14 +22,14 @@ use sync_wrapper::SyncStream;
 /// drivers build it.
 ///
 /// `AWS_HTTP_CLIENT=sdk` sends every client's requests with it. To send only one client's, such as
-/// S3's for large uploads, give it to that service's config builder:
+/// S3's for large uploads, give it to that service's config builder, as here for STS:
 ///
 /// ```no_run
-/// use aws_sdk_dynamodb::config::Builder;
+/// use laravel_aws::sts::config::Builder;
 /// # fn example(aws: &laravel_aws::Aws) {
 ///
-/// let dynamodb = aws.client(|config| {
-///     aws_sdk_dynamodb::Client::from_conf(
+/// let sts = aws.client(|config| {
+///     laravel_aws::sts::Client::from_conf(
 ///         Builder::from(config)
 ///             .http_client(laravel_aws::sdk_http_client())
 ///             .build(),

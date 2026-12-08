@@ -1,15 +1,13 @@
-use aws_sdk_sts::error::DisplayErrorContext;
 use laravel::console::{Console, command};
 use laravel::container::Inject;
 
 use crate::Aws;
+use crate::sts::error::DisplayErrorContext;
 
 /// Print the AWS account and ARN that the application's credentials belong to
 #[command("aws:whoami")]
 pub async fn whoami(console: &mut Console, aws: Inject<Aws>) -> u8 {
-    let sts = aws.client(aws_sdk_sts::Client::new);
-
-    match sts.get_caller_identity().send().await {
+    match aws.sts().get_caller_identity().send().await {
         Ok(identity) => {
             console.line(format!(
                 "Account: {}",

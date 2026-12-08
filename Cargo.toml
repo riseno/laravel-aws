@@ -3,13 +3,34 @@ name = "laravel-aws"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Any AWS SDK for Rust client in Laravel Rust, configured from the application's environment."
+description = "AWS SDK for Rust clients in Laravel Rust, configured from the application's environment."
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/riseno/laravel-aws"
 keywords = ["laravel", "aws", "aws-sdk", "localstack"]
 categories = ["web-programming", "api-bindings"]
 publish = false
+
+[package.metadata.docs.rs]
+all-features = true
+
+# One feature for each service this crate packages, named after its `aws-sdk-*` crate. STS is
+# always there.
+[features]
+bedrockruntime = ["dep:aws-sdk-bedrockruntime"]
+cloudfront = ["dep:aws-sdk-cloudfront"]
+cloudwatch = ["dep:aws-sdk-cloudwatch"]
+cloudwatchlogs = ["dep:aws-sdk-cloudwatchlogs"]
+dynamodb = ["dep:aws-sdk-dynamodb"]
+eventbridge = ["dep:aws-sdk-eventbridge"]
+kms = ["dep:aws-sdk-kms"]
+lambda = ["dep:aws-sdk-lambda"]
+s3 = ["dep:aws-sdk-s3"]
+secretsmanager = ["dep:aws-sdk-secretsmanager"]
+sesv2 = ["dep:aws-sdk-sesv2"]
+sns = ["dep:aws-sdk-sns"]
+sqs = ["dep:aws-sdk-sqs"]
+ssm = ["dep:aws-sdk-ssm"]
 
 [dependencies]
 laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
@@ -28,8 +49,37 @@ http-body = "1"
 http-body-util = "0.1"
 sync_wrapper = { version = "1", features = ["futures"] }
 
+# The packaged services, without their default HTTP client, which this crate replaces. `rt-tokio`
+# keeps `ByteStream::from_path`, and S3 has the features laravel-rust's S3 disk uses.
+aws-sdk-bedrockruntime = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-cloudfront = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-cloudwatch = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-cloudwatchlogs = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-eventbridge = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "sigv4a", "http-1x"], optional = true }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-sesv2 = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-sns = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["rt-tokio"], optional = true }
+
 [dev-dependencies]
-aws-sdk-dynamodb = { version = "1", default-features = false }
 # Already in laravel-rust's dependency tree. The tests read the spans the calls open.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+
+# The tests that call DynamoDB.
+[[test]]
+name = "aws"
+required-features = ["dynamodb"]
+
+[[test]]
+name = "tracing"
+required-features = ["dynamodb"]
+
+[[test]]
+name = "span_filter"
+required-features = ["dynamodb"]

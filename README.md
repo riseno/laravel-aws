@@ -1,15 +1,12 @@
 # laravel-aws
 
-Any [AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) client in [Laravel Rust](https://laravel.com/rust), the counterpart of [aws/aws-sdk-php-laravel](https://github.com/aws/aws-sdk-php-laravel) for PHP. Laravel Rust's S3 disk, SQS queue and SES mailer each build an AWS client of their own, which an application can't reach. This crate gives the application one shared `SdkConfig`, read from the same variables as those drivers, and a client of any `aws-sdk-*` crate built from it. By default every AWS request goes through Laravel's HTTP client, so it shows up in Laravel's tracing and `client::fake()` answers it in tests. For large S3 transfers, a client or the whole application can use [the AWS SDK's own HTTP client](#the-sdks-http-client) instead.
+[AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) clients in [Laravel Rust](https://laravel.com/rust), the counterpart of [aws/aws-sdk-php-laravel](https://github.com/aws/aws-sdk-php-laravel) for PHP. Laravel Rust's S3 disk, SQS queue and SES mailer each build an AWS client of their own, which an application can't reach. This crate packages the AWS services an application calls most, and gives each one a client built from one shared config, read from the same variables as those drivers: `laravel_aws::s3().await?`. By default every AWS request goes through Laravel's HTTP client, so it shows up in Laravel's tracing and `client::fake()` answers it in tests. For large S3 transfers, a client or the whole application can use [the AWS SDK's own HTTP client](#the-sdks-http-client) instead.
 
-Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with the SDK crates of the services you call:
+Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with a feature for each [service](#services) you call:
 
 ```toml
-laravel-aws = { git = "https://github.com/riseno/laravel-aws" }
-aws-sdk-dynamodb = { version = "1", default-features = false }
+laravel-aws = { git = "https://github.com/riseno/laravel-aws", features = ["s3", "dynamodb"] }
 ```
-
-Turn the SDK crates' default features off: this crate brings the HTTP client, and their default one adds hyper and the `aws-lc-rs` C library. Add `rt-tokio` back for `ByteStream::from_path`, and `sigv4a` for S3 Multi-Region Access Points.
 
 Then register the provider in `src/app.rs`:
 
@@ -59,11 +56,11 @@ It calls STS `GetCallerIdentity`, which needs no permission. The command costs n
 
 ## Getting clients
 
-Pass the SDK crate's `Client::new` to `laravel_aws::client`, from anywhere in the application:
+Ask `laravel_aws` for the service's client, from anywhere in the application:
 
 ```rust
-let dynamodb = laravel_aws::client(aws_sdk_dynamodb::Client::new).await?;
-let tables = dynamodb.list_tables().send().await?;
+let s3 = laravel_aws::s3().await?;
+s3.put_object().bucket("invoices").key("2026/42.pdf").body(pdf.into()).send().await?;
 ```
 
 Or take the `Aws` service as an argument of a handler, a command or a job, and ask it:
@@ -73,30 +70,66 @@ use laravel::container::Inject;
 use laravel_aws::Aws;
 
 async fn publish(aws: Inject<Aws>) -> laravel::Result<()> {
-    let sns = aws.client(aws_sdk_sns::Client::new);
-    sns.publish().topic_arn("arn:aws:sns:eu-west-1:123456789012:orders").message("shipped").send().await?;
+    aws.sns().publish().topic_arn("arn:aws:sns:eu-west-1:123456789012:orders").message("shipped").send().await?;
 
     Ok(())
 }
 ```
 
-Each type of client is built once, the first time it's asked for, and later calls return a clone of it. AWS SDK clients are cheap to clone, and every clone shares the connections and the cached credentials.
+Each client is built once, the first time it's asked for, and later calls return a clone of it. AWS SDK clients are cheap to clone, and every clone shares the connections and the cached credentials.
 
-There's no trait for a crate to build any SDK client with, since each `aws-sdk-*` crate only has its own `Client::new`, so the constructor is the argument.
+The service's SDK crate comes along under the same name, so its types need no dependency of your own:
+
+```rust
+use laravel_aws::dynamodb::types::AttributeValue;
+use laravel_aws::s3::primitives::ByteStream;
+```
+
+### Services
+
+| Feature | Service | Client |
+| --- | --- | --- |
+| `bedrockruntime` | Amazon Bedrock Runtime | `laravel_aws::bedrockruntime()` |
+| `cloudfront` | Amazon CloudFront | `laravel_aws::cloudfront()` |
+| `cloudwatch` | Amazon CloudWatch | `laravel_aws::cloudwatch()` |
+| `cloudwatchlogs` | Amazon CloudWatch Logs | `laravel_aws::cloudwatchlogs()` |
+| `dynamodb` | Amazon DynamoDB | `laravel_aws::dynamodb()` |
+| `eventbridge` | Amazon EventBridge | `laravel_aws::eventbridge()` |
+| `kms` | AWS KMS | `laravel_aws::kms()` |
+| `lambda` | AWS Lambda | `laravel_aws::lambda()` |
+| `s3` | Amazon S3 | `laravel_aws::s3()` |
+| `secretsmanager` | AWS Secrets Manager | `laravel_aws::secretsmanager()` |
+| `sesv2` | Amazon SES | `laravel_aws::sesv2()` |
+| `sns` | Amazon SNS | `laravel_aws::sns()` |
+| `sqs` | Amazon SQS | `laravel_aws::sqs()` |
+| `ssm` | AWS Systems Manager | `laravel_aws::ssm()` |
+| *none* | AWS STS | `laravel_aws::sts()` |
+
+Each feature compiles one SDK crate, so turn on only the services you call. The crates come without their own HTTP client, which this crate replaces, and with `rt-tokio`, for `ByteStream::from_path`. S3 also has `sigv4a`, for Multi-Region Access Points.
+
+For a service this crate doesn't package, add its SDK crate, without its default features, and pass its `Client::new` to `laravel_aws::client` or `aws.client`:
+
+```toml
+aws-sdk-textract = { version = "1", default-features = false }
+```
+
+```rust
+let textract = laravel_aws::client(aws_sdk_textract::Client::new).await?;
+```
 
 ### One service's settings
 
 The PHP package takes per-service settings in `config/aws.php`. Here, build that service's client from its own config builder, which starts from the shared config:
 
 ```rust
-use aws_sdk_sesv2::config::{Builder, Region};
+use laravel_aws::sesv2::config::{Builder, Region};
 
 let ses = aws.client(|config| {
-    aws_sdk_sesv2::Client::from_conf(Builder::from(config).region(Region::new("us-east-1")).build())
+    laravel_aws::sesv2::Client::from_conf(Builder::from(config).region(Region::new("us-east-1")).build())
 });
 ```
 
-The first call builds the client, so keep this in one function that the application calls. A service's endpoint can also come from `AWS_ENDPOINT_URL_<SERVICE>`, with no code. For a second client of the same type, such as S3 in two regions, build it from `aws.config()` and keep it yourself, since the cache holds one per type.
+`aws.sesv2()` returns whichever SES client was built first, so build it this way in one function that the application calls instead. A service's endpoint can also come from `AWS_ENDPOINT_URL_<SERVICE>`, with no code. For a second client of the same service, such as S3 in two regions, build it from `aws.config()` and keep it yourself.
 
 ## LocalStack
 
@@ -115,7 +148,7 @@ An S3 client from this crate reads neither `AWS_ENDPOINT` nor `AWS_USE_PATH_STYL
 
 ```rust
 let s3 = aws.client(|config| {
-    aws_sdk_s3::Client::from_conf(aws_sdk_s3::config::Builder::from(config).force_path_style(true).build())
+    laravel_aws::s3::Client::from_conf(laravel_aws::s3::config::Builder::from(config).force_path_style(true).build())
 });
 ```
 
@@ -133,8 +166,8 @@ Or give `sdk_http_client()` to one service's config builder, and keep Laravel's 
 
 ```rust
 let s3 = aws.client(|config| {
-    aws_sdk_s3::Client::from_conf(
-        aws_sdk_s3::config::Builder::from(config)
+    laravel_aws::s3::Client::from_conf(
+        laravel_aws::s3::config::Builder::from(config)
             .http_client(laravel_aws::sdk_http_client())
             .build(),
     )
@@ -201,7 +234,7 @@ async fn lists_the_tables(_app: Application) {
         )
         .prevent_stray_requests();
 
-    let dynamodb = laravel_aws::client(aws_sdk_dynamodb::Client::new).await.unwrap();
+    let dynamodb = laravel_aws::dynamodb().await.unwrap();
     let tables = dynamodb.list_tables().send().await.unwrap();
 
     assert_eq!(tables.table_names(), ["users"]);
@@ -219,7 +252,7 @@ Set a test key and a region in `with_envs` in `src/testing.rs`, so the tests nev
 
 The recorded request has the SDK's headers, so a test can check its signature, `x-amz-target` or body. Without `prevent_stray_requests`, a request no pattern matches gets an empty `200`, so keep it on to catch a call you didn't fake.
 
-This crate's unit tests sit next to the code they test: the variables, the credentials and the default chain, `AWS_HTTP_CLIENT`, and the client cache. `tests/aws.rs` makes DynamoDB and STS calls in an application, answered by the fake: signed for the region, sent to LocalStack's endpoint, `aws:whoami` and its failure, and a call outside the application. Three more calls go to a server on `127.0.0.1` instead of a fake: one with Laravel's HTTP client, one with `AWS_HTTP_CLIENT=sdk` from outside the application, and one from a client built with `sdk_http_client()`. `tests/tracing.rs` checks the spans of a call, and `tests/span_filter.rs` the filter for the SDK's inner spans. Nothing in them reaches AWS.
+This crate's unit tests sit next to the code they test: the variables, the credentials and the default chain, `AWS_HTTP_CLIENT`, the client cache, and a client of every packaged service. `tests/whoami.rs` runs `aws:whoami` and its failure against the fake. The other tests need the `dynamodb` feature, so run them with `cargo test --all-features`. `tests/aws.rs` makes DynamoDB calls in an application, answered by the fake: signed for the region, sent to LocalStack's endpoint, and a call outside the application. Three more calls go to a server on `127.0.0.1` instead of a fake: one with Laravel's HTTP client, one with `AWS_HTTP_CLIENT=sdk` from outside the application, and one from a client built with `sdk_http_client()`. `tests/tracing.rs` checks the spans of a call, and `tests/span_filter.rs` the filter for the SDK's inner spans. Nothing in them reaches AWS.
 
 ## What's reused from Laravel Rust
 

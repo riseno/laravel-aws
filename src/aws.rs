@@ -8,17 +8,17 @@ use aws_config::SdkConfig;
 /// [`AwsConfig`](crate::AwsConfig).
 ///
 /// [`AwsServiceProvider`](crate::AwsServiceProvider) registers it as a singleton, so a handler
-/// or command can take it as `Inject<Aws>`:
+/// or command can take it as `Inject<Aws>`, and ask it for a client of each packaged service, such
+/// as `aws.s3()` with the `s3` feature:
 ///
 /// ```no_run
 /// use laravel::container::Inject;
 /// use laravel_aws::Aws;
 ///
-/// async fn tables(aws: Inject<Aws>) -> laravel::Result<String> {
-///     let dynamodb = aws.client(aws_sdk_dynamodb::Client::new);
-///     let tables = dynamodb.list_tables().send().await?;
+/// async fn account(aws: Inject<Aws>) -> laravel::Result<String> {
+///     let identity = aws.sts().get_caller_identity().send().await?;
 ///
-///     Ok(tables.table_names().join(", "))
+///     Ok(identity.account().unwrap_or_default().to_owned())
 /// }
 /// ```
 #[derive(Debug)]
@@ -44,20 +44,24 @@ impl Aws {
     /// The client of type `C`, which `new` builds from the shared config the first time it's
     /// asked for. Later calls return a clone of that client, whatever `new` they pass.
     ///
-    /// Pass any `aws-sdk-*` crate's `Client::new`. To change one service's region, endpoint or
-    /// credentials, build its client from the service's own config builder:
+    /// For a service this crate doesn't package, pass its `aws-sdk-*` crate's `Client::new`. To
+    /// change one service's region, endpoint or credentials, build its client from the service's
+    /// own config builder:
     ///
     /// ```no_run
-    /// use aws_sdk_dynamodb::config::{Builder, Region};
+    /// use laravel_aws::sts::config::{Builder, Region};
     /// # fn example(aws: &laravel_aws::Aws) {
     ///
-    /// let dynamodb = aws.client(|config| {
-    ///     aws_sdk_dynamodb::Client::from_conf(
+    /// let sts = aws.client(|config| {
+    ///     laravel_aws::sts::Client::from_conf(
     ///         Builder::from(config).region(Region::new("eu-west-1")).build(),
     ///     )
     /// });
     /// # }
     /// ```
+    ///
+    /// A packaged service's method, such as [`sts`](Self::sts), keeps its client in the same
+    /// place, so it returns whichever client of its type was built first.
     pub fn client<C: Clone + Send + Sync + 'static>(&self, new: impl FnOnce(&SdkConfig) -> C) -> C {
         let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
 
@@ -70,11 +74,12 @@ impl Aws {
     }
 }
 
-/// The application's client of type `C`, as [`Aws::client`] returns it.
+/// The application's client of type `C`, as [`Aws::client`] returns it, for a service this crate
+/// doesn't package, such as `laravel_aws::client(aws_sdk_textract::Client::new)`:
 ///
 /// ```no_run
 /// # async fn example() -> laravel::Result<()> {
-/// let dynamodb = laravel_aws::client(aws_sdk_dynamodb::Client::new).await?;
+/// let sts = laravel_aws::client(laravel_aws::sts::Client::new).await?;
 /// # Ok(()) }
 /// ```
 ///
