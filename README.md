@@ -2,10 +2,10 @@
 
 [AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) clients in [Laravel Rust](https://laravel.com/rust), the counterpart of [aws/aws-sdk-php-laravel](https://github.com/aws/aws-sdk-php-laravel) for PHP. Laravel Rust's S3 disk, SQS queue and SES mailer each build an AWS client of their own, which an application can't reach. This crate packages the AWS services an application calls most, and gives each one a client built from one shared config, read from the same variables as those drivers: `laravel_aws::s3().await?`. By default every AWS request goes through Laravel's HTTP client, so it shows up in Laravel's tracing and `client::fake()` answers it in tests. For large S3 transfers, a client or the whole application can use [the AWS SDK's own HTTP client](#the-sdks-http-client) instead.
 
-Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with a feature for each [service](#services) you call:
+Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. Add it with a feature for each [service](#services) you call:
 
 ```toml
-laravel-aws = { git = "https://github.com/riseno/laravel-aws", features = ["s3", "dynamodb"] }
+laravel-aws = { version = "0.1", features = ["s3", "dynamodb"] }
 ```
 
 Then register the provider in `src/app.rs`:
