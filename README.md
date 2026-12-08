@@ -107,6 +107,8 @@ use laravel_aws::s3::primitives::ByteStream;
 
 Each feature compiles one SDK crate, so turn on only the services you call. The crates come without their own HTTP client, which this crate replaces, and with `rt-tokio`, for `ByteStream::from_path`. S3 also has `sigv4a`, for Multi-Region Access Points.
 
+[docs.rs](https://docs.rs/laravel-aws) shows six of them, S3, SQS, SES, DynamoDB, SNS and Secrets Manager, with STS: checking all 14 SDK crates at once runs out of its memory. All 14 in the table have the same API, which one macro generates: `aws.<service>()`, `laravel_aws::<service>().await`, and the SDK crate under the service's name, such as `laravel_aws::lambda::types`.
+
 For a service this crate doesn't package, add its SDK crate, without its default features, and pass its `Client::new` to `laravel_aws::client` or `aws.client`:
 
 ```toml

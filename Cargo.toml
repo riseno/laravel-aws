@@ -1,6 +1,6 @@
 [package]
 name = "laravel-aws"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 description = "AWS SDK for Rust clients in Laravel Rust, configured from the application's environment."
@@ -12,8 +12,9 @@ categories = ["web-programming", "api-bindings"]
 # Git already leaves it out. This keeps it out when packaging outside git too.
 exclude = [".env"]
 
+# docs.rs runs out of memory checking all 14 SDK crates at once, so it shows these six.
 [package.metadata.docs.rs]
-all-features = true
+features = ["s3", "sqs", "sesv2", "dynamodb", "sns", "secretsmanager"]
 
 # One feature for each service this crate packages, named after its `aws-sdk-*` crate. STS is
 # always there.
