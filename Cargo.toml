@@ -1,0 +1,33 @@
+[package]
+name = "laravel-aws"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Any AWS SDK for Rust client in Laravel Rust, configured from the application's environment."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/riseno/laravel-aws"
+keywords = ["laravel", "aws", "aws-sdk", "localstack"]
+categories = ["web-programming", "api-bindings"]
+publish = false
+
+[dependencies]
+laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
+# The features laravel-rust's own S3, SQS and SES drivers use. The HTTP client comes from this crate.
+aws-config = { version = "1.13", default-features = false, features = ["rt-tokio", "credentials-process", "sso"] }
+# aws-config already depends on it, for assumed roles and web identity.
+aws-sdk-sts = { version = "1.129", default-features = false }
+# The rest are already in aws-config's or laravel-rust's dependency tree.
+aws-credential-types = "1.3"
+aws-smithy-runtime-api = { version = "1.22", features = ["client", "http-1x"] }
+aws-smithy-types = { version = "1.10", features = ["http-body-1-x"] }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+sync_wrapper = { version = "1", features = ["futures"] }
+
+[dev-dependencies]
+aws-sdk-dynamodb = { version = "1", default-features = false }
+# Already in laravel-rust's dependency tree. The tests read the spans the calls open.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
