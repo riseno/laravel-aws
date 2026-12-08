@@ -2,8 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use aws_smithy_runtime_api::client::http::{
-    HttpClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings, SharedHttpConnector,
+    HttpClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings, SharedHttpClient,
+    SharedHttpConnector,
 };
 use aws_smithy_runtime_api::client::orchestrator::{HttpRequest, HttpResponse};
 use aws_smithy_runtime_api::client::result::ConnectorError;
@@ -15,6 +17,35 @@ use laravel::context::Context;
 use laravel::http::client::{self, Client, reqwest};
 use laravel::stream::TryStreamExt;
 use sync_wrapper::SyncStream;
+
+/// The AWS SDK's own HTTP client, hyper with rustls and `ring`, as Laravel's S3, SQS and SES
+/// drivers build it.
+///
+/// `AWS_HTTP_CLIENT=sdk` sends every client's requests with it. To send only one client's, such as
+/// S3's for large uploads, give it to that service's config builder:
+///
+/// ```no_run
+/// use aws_sdk_dynamodb::config::Builder;
+/// # fn example(aws: &laravel_aws::Aws) {
+///
+/// let dynamodb = aws.client(|config| {
+///     aws_sdk_dynamodb::Client::from_conf(
+///         Builder::from(config)
+///             .http_client(laravel_aws::sdk_http_client())
+///             .build(),
+///     )
+/// });
+/// # }
+/// ```
+///
+/// Its requests stream their bodies and go out as the SDK signed them, from anywhere, but
+/// `client::fake()` doesn't answer them and they have no `http_client` span. Each call returns a
+/// client with connections of its own.
+pub fn sdk_http_client() -> SharedHttpClient {
+    aws_smithy_http_client::Builder::new()
+        .tls_provider(Provider::Rustls(CryptoMode::Ring))
+        .build_https()
+}
 
 /// The AWS SDK's HTTP client: it sends each request with Laravel's, so the request gets an
 /// `http_client` span inside the operation's span, and `client::fake()` answers it in tests.

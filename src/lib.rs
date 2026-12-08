@@ -5,8 +5,9 @@
 //! SDK's default credential chain when no key is set. [`Aws::client`] and [`client`] build a
 //! client of any `aws-sdk-*` crate from it, once per type. Every request goes through Laravel's
 //! HTTP client, so each operation's span holds an `http_client` span for each attempt, and
-//! `laravel::http::client::fake()` answers the requests in tests. `aws:whoami` prints the account
-//! and ARN the credentials belong to.
+//! `laravel::http::client::fake()` answers the requests in tests. [`AwsHttpClient::Sdk`] and
+//! [`sdk_http_client`] send them with the AWS SDK's own HTTP client instead. `aws:whoami` prints
+//! the account and ARN the credentials belong to.
 
 mod aws;
 mod command;
@@ -15,5 +16,6 @@ mod http;
 mod provider;
 
 pub use aws::{Aws, client};
-pub use config::AwsConfig;
+pub use config::{AwsConfig, AwsHttpClient};
+pub use http::sdk_http_client;
 pub use provider::AwsServiceProvider;

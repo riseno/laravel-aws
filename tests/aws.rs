@@ -3,6 +3,7 @@
 
 mod common;
 
+use aws_sdk_dynamodb::config::Builder;
 use aws_sdk_dynamodb::error::DisplayErrorContext;
 use laravel::http::client;
 use laravel::testing::prelude::*;
@@ -85,12 +86,13 @@ fn serve_once(response: &'static str) -> (String, std::thread::JoinHandle<String
     (url, server)
 }
 
+/// DynamoDB's answer to `ListTables`, as the server sends it.
+const TABLES: &str = "HTTP/1.1 200 OK\r\ncontent-type: application/x-amz-json-1.0\r\n\
+                      content-length: 24\r\nconnection: close\r\n\r\n{\"TableNames\":[\"users\"]}";
+
 #[laravel::test]
 async fn a_call_that_isnt_faked_goes_over_the_network() {
-    let (url, server) = serve_once(
-        "HTTP/1.1 200 OK\r\ncontent-type: application/x-amz-json-1.0\r\ncontent-length: 24\r\n\
-         connection: close\r\n\r\n{\"TableNames\":[\"users\"]}",
-    );
+    let (url, server) = serve_once(TABLES);
     let app = configure().with_env("AWS_ENDPOINT_URL", url).create();
 
     let output = app
@@ -114,6 +116,61 @@ async fn a_call_that_isnt_faked_goes_over_the_network() {
         "{request}"
     );
     assert!(request.ends_with("\r\n\r\n{}"), "{request}");
+}
+
+#[laravel::test]
+async fn aws_http_client_sdk_sends_every_call_with_the_sdks_own_client() {
+    let (url, server) = serve_once(TABLES);
+    let app = configure()
+        .with_env("AWS_HTTP_CLIENT", "sdk")
+        .with_env("AWS_ENDPOINT_URL", url)
+        .create();
+
+    // Outside the application, where Laravel's HTTP client refuses to send.
+    let dynamodb = app
+        .resolve::<Aws>()
+        .await
+        .client(aws_sdk_dynamodb::Client::new);
+    let output = dynamodb.list_tables().send().await.unwrap();
+
+    assert_eq!(output.table_names(), ["users"]);
+    let request = server.join().unwrap();
+    assert!(
+        request.contains("/eu-west-1/dynamodb/aws4_request"),
+        "{request}"
+    );
+}
+
+#[laravel::test]
+async fn one_client_can_send_with_the_sdks_own_client() {
+    let (url, server) = serve_once(TABLES);
+    let app = configure().with_env("AWS_ENDPOINT_URL", url).create();
+
+    let output = app
+        .scope(async || {
+            let http = client::fake().prevent_stray_requests();
+            let dynamodb = laravel_aws::client(|config| {
+                aws_sdk_dynamodb::Client::from_conf(
+                    Builder::from(config)
+                        .http_client(laravel_aws::sdk_http_client())
+                        .build(),
+                )
+            })
+            .await
+            .unwrap();
+            let output = dynamodb.list_tables().send().await.unwrap();
+
+            http.assert_nothing_sent();
+            output
+        })
+        .await;
+
+    assert_eq!(output.table_names(), ["users"]);
+    let request = server.join().unwrap();
+    assert!(
+        request.contains("/eu-west-1/dynamodb/aws4_request"),
+        "{request}"
+    );
 }
 
 #[laravel::test]

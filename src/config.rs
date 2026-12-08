@@ -1,9 +1,11 @@
+use std::str::FromStr;
+
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_credential_types::Credentials;
 use laravel::config::queue::AwsCredentials;
 use laravel::config::{Env, Section};
 
-use crate::http::LaravelHttpClient;
+use crate::http::{LaravelHttpClient, sdk_http_client};
 
 /// The region, endpoint and credentials every client shares, read as Laravel's SQS and SES
 /// drivers read them.
@@ -26,13 +28,44 @@ pub struct AwsConfig {
     /// the secret are set.
     #[env(with = credentials)]
     pub credentials: Option<AwsCredentials>,
+    /// The HTTP client every client sends its requests with, read from `AWS_HTTP_CLIENT`.
+    #[env("AWS_HTTP_CLIENT")]
+    pub http_client: AwsHttpClient,
+}
+
+/// The HTTP client that sends the AWS SDK's requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AwsHttpClient {
+    /// Laravel's, so `client::fake()` answers the requests and each attempt is an `http_client`
+    /// span, within the application only.
+    #[default]
+    Laravel,
+    /// The AWS SDK's own, as [`sdk_http_client`] builds it, which streams request bodies and
+    /// sends the URL and headers as the SDK signed them, from anywhere.
+    Sdk,
+}
+
+/// Parses `laravel` or `sdk`, in any letter case.
+impl FromStr for AwsHttpClient {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.to_ascii_lowercase().as_str() {
+            "laravel" => Ok(Self::Laravel),
+            "sdk" => Ok(Self::Sdk),
+            _ => Err(format!("`{value}` isn't one of: laravel, sdk")),
+        }
+    }
 }
 
 impl AwsConfig {
-    /// The config every client starts from, which sends its requests with Laravel's HTTP client.
+    /// The config every client starts from.
     pub(crate) async fn load(&self) -> SdkConfig {
-        let mut loader = aws_config::defaults(BehaviorVersion::latest())
-            .http_client(LaravelHttpClient::default());
+        let loader = aws_config::defaults(BehaviorVersion::latest());
+        let mut loader = match self.http_client {
+            AwsHttpClient::Laravel => loader.http_client(LaravelHttpClient::default()),
+            AwsHttpClient::Sdk => loader.http_client(sdk_http_client()),
+        };
         if let Some(region) = &self.region {
             loader = loader.region(Region::new(region.clone()));
         }
@@ -121,6 +154,26 @@ mod tests {
         let sdk = config.load().await;
         let provider = format!("{:?}", sdk.credentials_provider().unwrap());
         assert!(provider.contains("DefaultCredentialsChain"), "{provider}");
+    }
+
+    #[test]
+    fn laravels_http_client_sends_the_requests_unless_aws_http_client_says_sdk() {
+        assert_eq!(read(&[]).http_client, AwsHttpClient::Laravel);
+        assert_eq!(
+            read(&[("AWS_HTTP_CLIENT", "SDK")]).http_client,
+            AwsHttpClient::Sdk
+        );
+
+        let env = Env::from_iter([("AWS_HTTP_CLIENT", "curl")]);
+        assert_eq!(
+            AwsConfig::from_env(&env).http_client,
+            AwsHttpClient::Laravel
+        );
+        let problems = env.validate().unwrap_err().to_string();
+        assert!(
+            problems.contains("isn't one of: laravel, sdk"),
+            "{problems}"
+        );
     }
 
     #[test]

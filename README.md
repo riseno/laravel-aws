@@ -1,6 +1,6 @@
 # laravel-aws
 
-Any [AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) client in [Laravel Rust](https://laravel.com/rust), the counterpart of [aws/aws-sdk-php-laravel](https://github.com/aws/aws-sdk-php-laravel) for PHP. Laravel Rust's S3 disk, SQS queue and SES mailer each build an AWS client of their own, which an application can't reach. This crate gives the application one shared `SdkConfig`, read from the same variables as those drivers, and a client of any `aws-sdk-*` crate built from it. Every AWS request goes through Laravel's HTTP client, so it shows up in Laravel's tracing and `client::fake()` answers it in tests.
+Any [AWS SDK for Rust](https://github.com/awslabs/aws-sdk-rust) client in [Laravel Rust](https://laravel.com/rust), the counterpart of [aws/aws-sdk-php-laravel](https://github.com/aws/aws-sdk-php-laravel) for PHP. Laravel Rust's S3 disk, SQS queue and SES mailer each build an AWS client of their own, which an application can't reach. This crate gives the application one shared `SdkConfig`, read from the same variables as those drivers, and a client of any `aws-sdk-*` crate built from it. By default every AWS request goes through Laravel's HTTP client, so it shows up in Laravel's tracing and `client::fake()` answers it in tests. For large S3 transfers, a client or the whole application can use [the AWS SDK's own HTTP client](#the-sdks-http-client) instead.
 
 Requires Rust 1.99 or newer and `laravel-rust` 0.2.0. The crate isn't on crates.io yet, so add it from git, with the SDK crates of the services you call:
 
@@ -28,6 +28,7 @@ Then register the provider in `src/app.rs`:
 | `AWS_DEFAULT_REGION`, or `AWS_REGION` | *none* | The region. Without one, the AWS SDK reads the profile's, or the instance's |
 | `AWS_ENDPOINT_URL` | *none* | The endpoint of every service, such as [LocalStack](#localstack)'s |
 | `AWS_ENDPOINT_URL_<SERVICE>`, such as `AWS_ENDPOINT_URL_DYNAMODB` | *none* | One service's endpoint, which wins over `AWS_ENDPOINT_URL`. The AWS SDK reads it from the process's environment or the profile |
+| `AWS_HTTP_CLIENT` | `laravel` | The HTTP client that sends the requests: `laravel` for Laravel's, or `sdk` for [the AWS SDK's own](#the-sdks-http-client) |
 
 `AwsConfig` is an ordinary [configuration section](https://laravel.com/rust/docs/configuration), so `with_config` can change any of it:
 
@@ -108,13 +109,46 @@ AWS_SECRET_ACCESS_KEY=test
 AWS_DEFAULT_REGION=us-east-1
 ```
 
-Laravel's own S3 disk, SQS queue and SES mailer load their config with the AWS SDK's loader too, which reads `AWS_ENDPOINT_URL` from the process's environment, and `Application::run` loads `.env` into it. So they go to LocalStack as well, unless a driver's own endpoint is set: `AWS_ENDPOINT` for the S3 disk, `AWS_ENDPOINT_URL_SQS` and `AWS_ENDPOINT_URL_SESV2`. S3 on `localhost` usually needs path-style URLs: `AWS_USE_PATH_STYLE_ENDPOINT=true` for the disk, and S3's own builder for a client of yours:
+Laravel's own S3 disk, SQS queue and SES mailer load their config with the AWS SDK's loader too, which reads `AWS_ENDPOINT_URL` from the process's environment, and `Application::run` loads `.env` into it. So they go to LocalStack as well, unless a driver's own endpoint is set: `AWS_ENDPOINT` for the S3 disk, `AWS_ENDPOINT_URL_SQS` and `AWS_ENDPOINT_URL_SESV2`.
+
+An S3 client from this crate reads neither `AWS_ENDPOINT` nor `AWS_USE_PATH_STYLE_ENDPOINT`. Those variables are the S3 disk's, as they are in Laravel for PHP, and an S3 endpoint such as Cloudflare R2's or MinIO's is no place to send DynamoDB or SQS. Point the client at another endpoint with `AWS_ENDPOINT_URL_S3`. S3 on `localhost` usually needs path-style URLs, which only S3's own builder sets:
 
 ```rust
 let s3 = aws.client(|config| {
     aws_sdk_s3::Client::from_conf(aws_sdk_s3::config::Builder::from(config).force_path_style(true).build())
 });
 ```
+
+## The SDK's HTTP client
+
+The requests go through Laravel's HTTP client unless you ask for the AWS SDK's own: hyper with rustls, as Laravel's S3 disk, SQS queue and SES mailer use. Set `AWS_HTTP_CLIENT=sdk` for every client, or `http_client` in `with_config`:
+
+```rust
+.with_config(|config, _env| {
+    config.section_mut::<laravel_aws::AwsConfig>().http_client = laravel_aws::AwsHttpClient::Sdk;
+})
+```
+
+Or give `sdk_http_client()` to one service's config builder, and keep Laravel's for the rest:
+
+```rust
+let s3 = aws.client(|config| {
+    aws_sdk_s3::Client::from_conf(
+        aws_sdk_s3::config::Builder::from(config)
+            .http_client(laravel_aws::sdk_http_client())
+            .build(),
+    )
+});
+```
+
+Pick it for large S3 transfers. Its requests send what the SDK built, byte for byte, which lifts the [limits](#limits) of Laravel's client:
+
+- An upload streams its body, so an object read from a file isn't held in memory first.
+- The URL goes out as the SDK signed it, so an object key with a `.` or `..` segment works.
+- A header the SDK sets twice keeps both values.
+- With `AWS_HTTP_CLIENT=sdk`, a call also works in a task started with `tokio::spawn`. A client built with `sdk_http_client()` still looks up credentials, such as an instance role's, with the shared config's client.
+
+Downloads stream with either client. What you give up: `client::fake()` doesn't answer these requests, and they have no `http_client` span, though the SDK's span for each operation stays. To fake them in tests anyway, set `("AWS_HTTP_CLIENT", "laravel")` in `with_envs` in `src/testing.rs`. A client built with `sdk_http_client()` always sends with it, so test that one against LocalStack.
 
 ## Tracing
 
@@ -124,7 +158,29 @@ The AWS SDK opens a `debug` span for each operation, named after the service and
 DynamoDB.ListTables > try_op > try_attempt > http_client
 ```
 
-Laravel's OpenTelemetry exporter exports every `debug` span, so both reach your tracing tool, under the request, job or command that made the call. The SDK's other spans, such as `serialization` and `deserialization`, are exported too. With Laravel's `opentelemetry` feature, the `http_client` span adds its `traceparent` header after the SDK has signed the request, so the signature doesn't cover it.
+Laravel's OpenTelemetry exporter exports every `debug` span, so both reach your tracing tool, under the request, job or command that made the call. With Laravel's `opentelemetry` feature, the `http_client` span adds its `traceparent` header after the SDK has signed the request, so the signature doesn't cover it. A client on [the SDK's own HTTP client](#the-sdks-http-client) has no `http_client` span.
+
+### The SDK's inner spans
+
+The SDK opens about ten more `debug` spans inside each operation, such as `try_op`, `serialization` and `orchestrate_endpoint`, and they're exported too. This filter keeps each operation's span and its `http_client` spans, and leaves out the other spans of the AWS crates:
+
+```rust
+use tracing_subscriber::filter::filter_fn;
+
+let aws_operations_only = filter_fn(|metadata| {
+    !metadata.is_span()
+        || !metadata.target().starts_with("aws_")
+        || metadata.target().starts_with("aws_sdk_")
+});
+```
+
+It has to wrap the layers it filters, as in a subscriber your application installs itself:
+
+```rust
+tracing_subscriber::registry().with(aws_operations_only).with(layers)
+```
+
+A call's spans are then `DynamoDB.ListTables > http_client`, as `tests/span_filter.rs` checks. Laravel Rust 0.2.0's own logger can't take the filter yet: `with_logging` adds a layer next to the exporter rather than around it, and the exporter takes every `debug` span whatever a layer next to it says. Until Laravel can wrap its layers in a filter, the inner spans stay in its export.
 
 ## Testing
 
@@ -163,11 +219,11 @@ Set a test key and a region in `with_envs` in `src/testing.rs`, so the tests nev
 
 The recorded request has the SDK's headers, so a test can check its signature, `x-amz-target` or body. Without `prevent_stray_requests`, a request no pattern matches gets an empty `200`, so keep it on to catch a call you didn't fake.
 
-This crate's unit tests sit next to the code they test: the variables, the credentials and the default chain, and the client cache. `tests/aws.rs` makes DynamoDB and STS calls in an application, answered by the fake: signed for the region, sent to LocalStack's endpoint, `aws:whoami` and its failure, a call outside the application, and one call to a server on `127.0.0.1` instead of a fake. `tests/tracing.rs` checks the spans of a call. Nothing in them reaches AWS.
+This crate's unit tests sit next to the code they test: the variables, the credentials and the default chain, `AWS_HTTP_CLIENT`, and the client cache. `tests/aws.rs` makes DynamoDB and STS calls in an application, answered by the fake: signed for the region, sent to LocalStack's endpoint, `aws:whoami` and its failure, and a call outside the application. Three more calls go to a server on `127.0.0.1` instead of a fake: one with Laravel's HTTP client, one with `AWS_HTTP_CLIENT=sdk` from outside the application, and one from a client built with `sdk_http_client()`. `tests/tracing.rs` checks the spans of a call, and `tests/span_filter.rs` the filter for the SDK's inner spans. Nothing in them reaches AWS.
 
 ## What's reused from Laravel Rust
 
-- **Laravel's HTTP client** (`laravel::http::client`), for every AWS request: its spans, its debug log lines, its fakes and its connections. A client of its own follows no redirects and never retries, because the AWS SDK does both itself, and it keeps the SDK's connect and read timeouts.
+- **Laravel's HTTP client** (`laravel::http::client`), for every AWS request: its spans, its debug log lines, its fakes and its connections. The requests use a `Client::new()` of this crate's own, not the application's registered `Client`, so the application's `before_sending` hooks never see them. A hook runs after the SDK has signed the request, so a header, body or URL it changed would break the signature, and a token it adds for another API would go to AWS. The client follows no redirects and never retries, because the AWS SDK does both itself, and it keeps the SDK's connect and read timeouts.
 - **`laravel::config::queue::AwsCredentials`**, the access key type of Laravel's SQS config, whose `Debug` output leaves the secret out.
 - **The configuration, container and console**: a derived `Section`, a singleton, and a `#[command]`.
 
@@ -175,10 +231,14 @@ Laravel Rust's own AWS setup is private: the S3 disk, SQS queue and SES mailer e
 
 ## Limits
 
+With Laravel's HTTP client, the default, which [the SDK's own](#the-sdks-http-client) lifts:
+
 - AWS calls work inside the application, as Laravel's HTTP client does: while it handles a request or runs a command, job or scheduled task, and in `Application::scope`. A call in a task started with `tokio::spawn` fails with an error that says so. Start it with `laravel::task::spawn` instead.
 - A streaming request body, such as an S3 upload from a file, is read into memory before it's sent. Upload large objects in parts. Response bodies stream.
 - Laravel's client parses each URL, which resolves `.` and `..` path segments, so an S3 key with such a segment fails its signature.
-- Variables given only to the application's builder, with `with_env`, reach the variables in the table above, but not the ones the AWS SDK reads itself.
+- A header the SDK sets twice keeps only its last value.
+
+With either client, variables given only to the application's builder, with `with_env`, reach the variables in the table above, but not the ones the AWS SDK reads itself.
 
 ## License
 

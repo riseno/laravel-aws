@@ -3,28 +3,10 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
-
 use laravel::http::client;
-use tracing::Subscriber;
-use tracing::span::{Attributes, Id};
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
-use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::layer::SubscriberExt;
 
-use common::{app, tables};
-
-/// Each span that opens, as the path of span names to it, such as `invoke > http_client`.
-#[derive(Clone, Default)]
-struct Spans(Arc<Mutex<Vec<String>>>);
-
-impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Spans {
-    fn on_new_span(&self, _attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
-        let span = context.span(id).expect("the span just opened");
-        let path: Vec<_> = span.scope().from_root().map(|span| span.name()).collect();
-
-        self.0.lock().unwrap().push(path.join(" > "));
-    }
-}
+use common::{Spans, app, tables};
 
 #[laravel::test(app = app)]
 async fn each_call_is_a_span_around_its_http_request() {
@@ -38,7 +20,7 @@ async fn each_call_is_a_span_around_its_http_request() {
         .unwrap();
     dynamodb.list_tables().send().await.unwrap();
 
-    let spans = spans.0.lock().unwrap();
+    let spans = spans.paths();
     assert!(
         spans
             .iter()
