@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.2.0
+
+- Supports `laravel-rust` 0.3.0, which it now requires. For `laravel-rust` 0.2, stay on 0.1.
+- No changes to the crate's API: 0.3.0's breaking changes (the database drivers, CSRF's `403`, fallbacks) don't touch it.
+
+## 0.1.1
+
+- docs.rs documents six of the services, S3, SQS, SES, DynamoDB, SNS and Secrets Manager, with STS: it ran out of memory on 0.1.0 checking all 14 SDK crates at once.
+
+## 0.1.0
+
+- First release: clients for 14 AWS services, one Cargo feature each, built from one shared config and sent through Laravel's HTTP client, and the `aws:whoami` command.
