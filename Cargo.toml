@@ -1,6 +1,6 @@
 [package]
 name = "laravel-aws"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.99"
 description = "AWS SDK for Rust clients in Laravel Rust, configured from the application's environment."
