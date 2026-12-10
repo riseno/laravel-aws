@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Rewrote the README, with the reference in docs/api.md; no API changes. The source stays flat, since each kind is one file.
+
 ## 0.2.0
 
 - Supports `laravel-rust` 0.3.0, which it now requires. For `laravel-rust` 0.2, stay on 0.1.
