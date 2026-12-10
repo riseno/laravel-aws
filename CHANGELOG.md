@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added the packages.atomesh.io page as the crate's homepage on crates.io.
+
 ## 0.2.1
 
 - Rewrote the README, with the reference in docs/api.md; no API changes. The source stays flat, since each kind is one file.
