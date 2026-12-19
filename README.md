@@ -11,14 +11,14 @@
 ## Requirements
 
 - Rust 1.99 or newer.
-- `laravel-rust` 0.3.0. For `laravel-rust` 0.2, use laravel-aws 0.1.
+- `laravel-rust` 0.4.0. For `laravel-rust` 0.3, use laravel-aws 0.2; for 0.2, use 0.1.
 
 ## Install
 
 Turn on a feature for each [service](#services) you call. STS needs none:
 
 ```toml
-laravel-aws = { version = "0.2", features = ["s3", "dynamodb"] }
+laravel-aws = { version = "0.3", features = ["s3", "dynamodb"] }
 ```
 
 Then register the provider in `src/app.rs`:
