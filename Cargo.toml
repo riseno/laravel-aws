@@ -1,6 +1,6 @@
 [package]
 name = "laravel-aws"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 description = "AWS SDK for Rust clients in Laravel Rust, configured from the application's environment."
@@ -36,7 +36,7 @@ sqs = ["dep:aws-sdk-sqs"]
 ssm = ["dep:aws-sdk-ssm"]
 
 [dependencies]
-laravel = { package = "laravel-rust", version = "=0.4.0", default-features = false }
+laravel = { package = "laravel-rust", version = "=0.5.0", default-features = false }
 # The features laravel-rust's own S3, SQS and SES drivers use. The HTTP client comes from this crate.
 aws-config = { version = "1.13", default-features = false, features = ["rt-tokio", "credentials-process", "sso"] }
 # The SDK's own HTTP client, as laravel-rust's S3, SQS and SES drivers build it.

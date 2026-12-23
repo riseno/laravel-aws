@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Supports `laravel-rust` 0.5.0, which it now requires (`=0.5.0`). For `laravel-rust` 0.4, stay on 0.3. No change to the crate's API was forced, and the crate makes no database writes, so the retry of writes after a dropped connection doesn't touch it.
+
 ## 0.3.0
 
 - Supports `laravel-rust` 0.4.0, which it now requires. For `laravel-rust` 0.3, stay on 0.2. No change to the crate's API was forced.
