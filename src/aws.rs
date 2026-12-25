@@ -1,6 +1,6 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use aws_config::SdkConfig;
 
@@ -25,6 +25,7 @@ use aws_config::SdkConfig;
 pub struct Aws {
     config: SdkConfig,
     clients: Mutex<HashMap<TypeId, Box<dyn Any + Send + Sync>>>,
+    pub(crate) roles: Mutex<HashMap<crate::role::Role, Arc<Aws>>>,
 }
 
 impl Aws {
@@ -32,6 +33,7 @@ impl Aws {
         Self {
             config,
             clients: Mutex::default(),
+            roles: Mutex::default(),
         }
     }
 

@@ -47,6 +47,9 @@ use laravel_aws::dynamodb::types::AttributeValue;
 // Any other aws-sdk-* client, built once from the shared config
 let textract = laravel_aws::client(aws_sdk_textract::Client::new).await?;
 
+// A role in a customer's account, with its own cached credentials and the same clients
+let customer = laravel_aws::assume_role(&tenant.role_arn).external_id(&tenant.external_id).await?;
+
 // One service with settings of its own, from its config builder
 let ses = aws.client(|config| sesv2::Client::from_conf(sesv2::config::Builder::from(config).region(Region::new("us-east-1")).build()));
 
@@ -66,6 +69,7 @@ let _http = client::fake().with("dynamodb.eu-west-1.amazonaws.com/*", tables).pr
 - [Getting a client](#getting-a-client)
 - [Services](#services)
 - [A client of your own](#a-client-of-your-own)
+- [A role in another account](#a-role-in-another-account)
 - [LocalStack](#localstack)
 - [Choosing the HTTP client](#choosing-the-http-client)
 - [Tracing](#tracing)
@@ -198,6 +202,31 @@ let ses = aws.client(|config| {
 
 `client` keeps one client of each type, whichever is built first, in the same place as the packaged methods, so `aws.sesv2()` would return this client, or this would return `aws.sesv2()`'s. Build it this way in one function that the application calls instead. A service's endpoint can also come from `AWS_ENDPOINT_URL_<SERVICE>`, with no code. For a second client of the same service, such as S3 in two regions, build it from `aws.config()` and keep it yourself.
 
+## A role in another account
+
+To act in a customer's AWS account, assume a role there whose trust policy lets the application in. Pass its ARN and the external ID the policy asks for, and await it for that account's `Aws`, with the same clients:
+
+```rust
+use std::time::Duration;
+
+let customer = laravel_aws::assume_role("arn:aws:iam::444455556666:role/reqit")
+    .external_id(&tenant.external_id)
+    .session_name("reqit")              // what the customer's CloudTrail shows
+    .duration(Duration::from_secs(900)) // an hour without it
+    .region("us-east-1")                // the application's without it
+    .await?;
+
+let identity = customer.sts().get_caller_identity().send().await?; // Account: 444455556666
+let sso = customer.client(aws_sdk_ssoadmin::Client::new);
+```
+
+Or start from the injected service, with `aws.assume_role(arn)`.
+
+- The application's own [credentials](#credentials) assume the role, with STS `AssumeRole`, the first time one of its clients calls AWS. The role's credentials are refreshed before they expire.
+- The same ARN, external ID, session name, duration and region return the same `Aws`, from any request or job, so its credentials are shared. Two external IDs never share them.
+- When AWS refuses, the client's error says what to fix: the role's trust policy and its external ID, or the application's own credentials. Print it with `DisplayErrorContext`.
+- In tests, `client::fake()` answers `AssumeRole` as it answers any call. `tests/assume_role.rs` has STS's answer to copy.
+
 ## LocalStack
 
 Point every client at [LocalStack](https://www.localstack.cloud) with `AWS_ENDPOINT_URL`, in `.env`:
@@ -326,6 +355,7 @@ With Laravel's HTTP client, the default. [The SDK's own](#choosing-the-http-clie
 
 With either client:
 
+- Each [role](#a-role-in-another-account) the application assumes stays in memory until it stops.
 - Variables given only to the application's builder, with `with_env`, reach the variables [docs/api.md](docs/api.md#configuration) lists, but not the ones the AWS SDK reads itself.
 - Laravel Rust 0.3.0's logger can't take the [span filter](#tracing): `with_logging` adds a layer next to the exporter rather than around it, and the exporter takes every `debug` span. Until Laravel can wrap its layers in a filter, the SDK's inner spans stay in its export.
 

@@ -5,16 +5,7 @@ mod common;
 use laravel::http::client;
 use laravel::testing::prelude::*;
 
-use common::{app, signed_for};
-
-const CALLER: &str = r#"<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
-  <GetCallerIdentityResult>
-    <Arn>arn:aws:iam::123456789012:user/alice</Arn>
-    <UserId>AIDAEXAMPLE</UserId>
-    <Account>123456789012</Account>
-  </GetCallerIdentityResult>
-  <ResponseMetadata><RequestId>4f2a9c1e-0000-4000-8000-000000000000</RequestId></ResponseMetadata>
-</GetCallerIdentityResponse>"#;
+use common::{app, caller, signed_for};
 
 const INVALID_TOKEN: &str = r#"<ErrorResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
   <Error>
@@ -28,12 +19,7 @@ const INVALID_TOKEN: &str = r#"<ErrorResponse xmlns="https://sts.amazonaws.com/d
 #[laravel::test(app = app)]
 async fn whoami_prints_the_account_and_arn_of_the_credentials(app: Application) {
     let http = client::fake()
-        .with(
-            "sts.eu-west-1.amazonaws.com/*",
-            client::response()
-                .header("content-type", "text/xml")
-                .body(CALLER),
-        )
+        .with("sts.eu-west-1.amazonaws.com/*", caller())
         .prevent_stray_requests();
 
     app.command("aws:whoami")

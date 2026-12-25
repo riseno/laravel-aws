@@ -36,6 +36,20 @@ pub fn tables() -> FakeResponse {
         .body(r#"{"TableNames":["users"]}"#)
 }
 
+/// STS's answer to `GetCallerIdentity`.
+pub fn caller() -> FakeResponse {
+    client::response().header("content-type", "text/xml").body(
+        r#"<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <GetCallerIdentityResult>
+    <Arn>arn:aws:iam::123456789012:user/alice</Arn>
+    <UserId>AIDAEXAMPLE</UserId>
+    <Account>123456789012</Account>
+  </GetCallerIdentityResult>
+  <ResponseMetadata><RequestId>4f2a9c1e-0000-4000-8000-000000000000</RequestId></ResponseMetadata>
+</GetCallerIdentityResponse>"#,
+    )
+}
+
 /// Each span that opens, as the path of span names to it, such as `invoke > http_client`.
 #[derive(Clone, Default)]
 pub struct Spans(Arc<Mutex<Vec<String>>>);

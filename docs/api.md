@@ -1,10 +1,11 @@
 # laravel-aws API reference
 
-Every public item of laravel-aws 0.2, the variables it reads, its features and its errors. The [README](../README.md) shows how to use them, and [docs.rs](https://docs.rs/laravel-aws) has each item's documentation.
+Every public item of laravel-aws, the variables it reads, its features and its errors. The [README](../README.md) shows how to use them, and [docs.rs](https://docs.rs/laravel-aws) has each item's documentation.
 
 - [Provider](#provider)
 - [Aws](#aws)
 - [Helpers](#helpers)
+- [PendingRole](#pendingrole)
 - [Features](#features)
 - [Configuration](#configuration)
 - [AwsHttpClient](#awshttpclient)
@@ -32,6 +33,7 @@ The application's AWS clients, which share one `SdkConfig`. Take it as `Inject<A
 | `client(new)` | `C` | The client of type `C`, which `new(&SdkConfig) -> C` builds the first time. Later calls return a clone of that client, whatever `new` they pass. |
 | `bedrockruntime()`, `cloudfront()`, `cloudwatch()`, `cloudwatchlogs()`, `dynamodb()`, `eventbridge()`, `kms()`, `lambda()`, `s3()`, `secretsmanager()`, `sesv2()`, `sns()`, `sqs()`, `ssm()` | `aws_sdk_<service>::Client` | The service's client, with its [feature](#features). |
 | `sts()` | `aws_sdk_sts::Client` | STS's client, always there. |
+| `assume_role(arn)` | [`PendingRole<'_>`](#pendingrole) | The role `arn` in another account, which the application's credentials assume. |
 
 A packaged service's method keeps its client in the same place as `client`, under the client's type, so each returns whichever client of its type was built first.
 
@@ -43,8 +45,24 @@ Functions at the crate root, for code that has no `Aws` at hand. Each resolves `
 | --- | --- |
 | `client(new)` | `laravel::Result<C>`, as `Aws::client` |
 | `bedrockruntime()` … `ssm()`, `sts()` | `laravel::Result<Client>`, the client `Aws`'s method of that name returns, each with its feature |
+| `assume_role(arn)` | `PendingRole<'static>`, as `Aws::assume_role`, which resolves `Aws` when it's awaited |
 
 `sdk_http_client()` returns a `SharedHttpClient`, the AWS SDK's own [HTTP client](#http-clients), for a service's config builder. Each call returns a client with connections of its own.
+
+## PendingRole
+
+A role in another account, from `aws.assume_role(arn)` or `laravel_aws::assume_role(arn)`. Awaiting it returns `laravel::Result<Arc<Aws>>`: that account's `Aws`, whose config and clients sign with the role's credentials. Built on aws-config's `AssumeRoleProvider`.
+
+| Method | Default | What it sets |
+| --- | --- | --- |
+| `external_id(id)` | None | The external ID of the trust policy's `sts:ExternalId` condition. |
+| `session_name(name)` | `assume-role-provider-` and the time in milliseconds | The session's name, which the role's account sees in CloudTrail. |
+| `duration(Duration)` | An hour | How long each set of credentials lasts, from 15 minutes to the role's maximum session duration. |
+| `region(region)` | The application's | The region of the role's clients, and of the STS endpoint that assumes it. |
+
+- The role is assumed the first time one of its clients calls AWS, with the application's own credentials and HTTP client, and its credentials are refreshed in the 10 seconds or so before they expire, as the AWS SDK refreshes any.
+- Each distinct ARN, external ID, session name, duration and region is one `Aws`, kept for the life of the process: awaiting it again returns the same one, so every request and job shares its clients and credentials. Each has an identity cache of its own, so two external IDs never share credentials, and the application's cache, which keeps 64 sets at most, isn't crowded.
+- Awaiting it fails only when `laravel_aws::assume_role` can't resolve `Aws`, because `AwsServiceProvider` isn't registered. AWS's refusals come from the role's clients, as [Errors](#errors) lists.
 
 ## Features
 
@@ -121,6 +139,9 @@ The clients return the SDK's own errors. Print them with the SDK crate's `error:
 | Laravel's client times out | A timeout connector error, which the SDK retries. |
 | Laravel's client can't connect | An I/O connector error, which the SDK retries. |
 | Any other failure of Laravel's client, such as a request no fake answers with `prevent_stray_requests` on | A connector error that isn't retried. |
+| An assumed role's client calls AWS and STS refuses the role with `AccessDenied`, as it does for a trust policy that doesn't allow the application or an external ID that doesn't match | A credentials error: "AWS refused to let the application assume the role `arn`: check that the role's trust policy allows the application's own identity, which `aws:whoami` prints, to call `sts:AssumeRole`, and that the external ID given to `external_id` matches the policy's `sts:ExternalId` condition", with STS's error as its source. |
+| An assumed role's client calls AWS and the application has no credentials of its own, or STS refuses them | A credentials error: "the application has no working AWS credentials of its own to assume the role `arn` with: set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or give the application a role, such as an instance or task role, and check what it signs with using `aws:whoami`", with the cause as its source. |
+| Any other failure to assume a role, such as a duration longer than the role allows | aws-config's credentials error, with STS's message. |
 
 ## HTTP clients
 

@@ -6,7 +6,8 @@
 //! the Cargo feature of its name, has a helper, such as `laravel_aws::s3().await?`, a method of
 //! [`Aws`], such as `aws.s3()`, and its `aws-sdk-*` crate under its name, such as
 //! `laravel_aws::s3::types`. [`client`] and [`Aws::client`] build a client of any other
-//! `aws-sdk-*` crate. Each client is built once.
+//! `aws-sdk-*` crate. Each client is built once. [`Aws::assume_role`] and [`assume_role`] give
+//! the [`Aws`] of a role in another account, with credentials of its own.
 //!
 //! Every request goes through Laravel's HTTP client, so each operation's span holds an
 //! `http_client` span for each attempt, and `laravel::http::client::fake()` answers the requests
@@ -18,10 +19,12 @@ mod command;
 mod config;
 mod http;
 mod provider;
+mod role;
 mod services;
 
 pub use aws::{Aws, client};
 pub use config::{AwsConfig, AwsHttpClient};
 pub use http::sdk_http_client;
 pub use provider::AwsServiceProvider;
+pub use role::{PendingRole, assume_role};
 pub use services::*;
