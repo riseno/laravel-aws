@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+- Supports `laravel-rust` 0.7.0, which it now requires (`=0.7.0`). For `laravel-rust` 0.5, stay on 0.4. No change to the crate's API was forced.
+
 ## 0.4.1 (2026-12-25)
 
 - Added `aws.assume_role(arn)` and `laravel_aws::assume_role(arn)`, for a role in another account: set `external_id`, `session_name`, `duration` and `region`, and await it for that account's `Aws`, with the same clients. It's built on aws-config's `AssumeRoleProvider`. The credentials are cached for each role, external ID, session name, duration and region, refreshed before they expire, and never shared by two external IDs. When AWS refuses, the error says whether to fix the role's trust policy and external ID or the application's own credentials.
